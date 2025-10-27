@@ -1,0 +1,353 @@
+# %%
+###Build a basic chatbot with langgraph(graphapi)
+from typing import Annotated
+from typing_extensions import TypedDict
+from langgraph.graph import StateGraph,START,END
+from langgraph.graph.message import add_messages
+
+
+
+# %%
+class State(TypedDict):
+    messages : Annotated[list,add_messages]
+    
+
+
+
+# %%
+
+
+# %% [markdown]
+# 
+
+# %%
+import os
+from dotenv import load_dotenv
+load_dotenv()
+
+# %%
+from langchain_groq import ChatGroq
+llm = ChatGroq(model="llama3-8b-8192")
+
+# %%
+llm
+
+# %%
+##Node functionality
+def chatbot(state:State):
+    return{"messages":llm.invoke(state["messages"])}
+    
+
+# %%
+graph_builder = StateGraph(State)
+##Adding Node
+graph_builder.add_node("llmchatbot",chatbot)
+
+##Adding edges
+graph_builder.add_edge(START,"llmchatbot")
+graph_builder.add_edge("llmchatbot",END)
+## compile the graph
+graph=graph_builder.compile()
+
+# %%
+##visualize the graph
+from IPython.display import Image,display
+try:
+    display(Image(graph.get_graph().draw_mermaid_png()))
+except Exception:
+    pass
+
+
+
+# %%
+response = graph.invoke({"messages":"hi"})
+
+# %%
+response["messages"][-1].content
+
+# %%
+for event in graph.stream({"messages":"Hi how are you"}):
+    for value in event.values():
+        print(value["messages"])
+
+
+
+
+# %%
+from langchain_tavily import TavilySearch
+tool = TavilySearch(max_results =2)
+tool.invoke("what is langgraph")
+
+# %%
+##custom function
+def multiply(a:int,b:int)-> int:
+    """ multiply a and b
+    Args:
+    a (int) : first int
+    b (int) : second int
+    Returns:
+    int : output int
+    """
+    return a*b
+
+
+
+
+# %%
+tools =[tool,multiply]
+llm_with_tools = llm.bind_tools(tools)
+
+# %%
+llm_with_tools
+
+# %%
+from langgraph.graph import StateGraph,START,END
+from langgraph.prebuilt import ToolNode
+from langgraph.prebuilt import tools_condition
+
+##tool def
+def tool_calling_llm(state: State):
+    return {"messages": [llm_with_tools.invoke(state["messages"])]}
+## build graph with nodes
+builder = StateGraph(State)
+builder.add_node("tool_calling_llm",tool_calling_llm)
+builder.add_node("tools",ToolNode(tools))
+## build graph edges
+builder.add_edge(START,"tool_calling_llm")
+builder.add_conditional_edges(
+    "tool_calling_llm",
+    #if the latest message is a tool call->tools_condition routes to tools
+    #if the latest message is not a tool call ->tools_condition routes to end
+    tools_condition
+)
+builder.add_edge("tools",END)
+
+##compile the graph
+graph=builder.compile()
+
+##display the graph
+display(Image(graph.get_graph().draw_mermaid_png()))
+
+
+    
+
+# %%
+
+response=graph.invoke({"messages":"what is 2 multiplied by 3"})
+for m in response["messages"]:
+    m.pretty_print()
+
+# %%
+###React agent architecture
+from langgraph.graph import StateGraph,START,END
+from langgraph.prebuilt import ToolNode
+from langgraph.prebuilt import tools_condition
+
+##tool def
+def tool_calling_llm(state: State):
+    return {"messages": [llm_with_tools.invoke(state["messages"])]}
+## build graph with nodes
+builder = StateGraph(State)
+builder.add_node("tool_calling_llm",tool_calling_llm)
+builder.add_node("tools",ToolNode(tools))
+## build graph edges
+builder.add_edge(START,"tool_calling_llm")
+builder.add_conditional_edges(
+    "tool_calling_llm",
+    #if the latest message is a tool call->tools_condition routes to tools
+    #if the latest message is not a tool call ->tools_condition routes to end
+    tools_condition
+)
+builder.add_edge("tools","tool_calling_llm")
+
+##compile the graph
+graph=builder.compile()
+
+##display the graph
+display(Image(graph.get_graph().draw_mermaid_png()))
+
+
+    
+
+# %%
+
+response=graph.invoke({"messages":"what is recent ai news and what is 2 multiplied by 3"})
+for m in response["messages"]:
+    m.pretty_print()
+
+# %%
+###Adding Memory to langgraph
+###React agent architecture
+from langgraph.graph import StateGraph,START,END
+from langgraph.prebuilt import ToolNode
+from langgraph.prebuilt import tools_condition
+from langgraph.checkpoint.memory import MemorySaver
+memory = MemorySaver()
+
+##tool def
+def tool_calling_llm(state: State):
+    return {"messages": [llm_with_tools.invoke(state["messages"])]}
+## build graph with nodes
+builder = StateGraph(State)
+builder.add_node("tool_calling_llm",tool_calling_llm)
+builder.add_node("tools",ToolNode(tools))
+## build graph edges
+builder.add_edge(START,"tool_calling_llm")
+builder.add_conditional_edges(
+    "tool_calling_llm",
+    #if the latest message is a tool call->tools_condition routes to tools
+    #if the latest message is not a tool call ->tools_condition routes to end
+    tools_condition
+)
+builder.add_edge("tools","tool_calling_llm")
+
+##compile the graph
+graph=builder.compile(checkpointer=memory)
+
+##display the graph
+display(Image(graph.get_graph().draw_mermaid_png()))
+
+
+    
+
+# %%
+config = {"configurable":{"thread_id":"1"}}
+response =graph.invoke({"messages":"what is my name"},config=config)
+response
+
+# %%
+response["messages"][-1].content
+
+# %%
+from langgraph.checkpoint.memory import MemorySaver
+memory = MemorySaver()
+
+def superbot(state: State):
+    return {"messages":[llm.invoke(state['messages'])]}
+
+# %%
+graph = StateGraph(State)
+##Nodes
+graph.add_node("Superbot",superbot)
+
+##Edges
+graph.add_edge(START,"Superbot")
+graph.add_edge("Superbot",END)
+graph_builder = graph.compile(checkpointer=memory)
+##display
+from IPython.display import Image,display
+display(Image(graph_builder.get_graph().draw_mermaid_png()))
+
+
+# %%
+config = {"configurable":{"thread_id":"1"}}
+graph_builder.invoke({"messages":"my name is ashwin and i love cricket"},config)
+
+# %%
+###In streaming, we have async and regular, and in that we can have updates and values. Updates will give latest output, values will keep appending answers to the questions asked 
+config = {"configurable":{"thread_id":"5"}}
+graph_builder.stream({"messages":"i love food"},config,stream_mode="values")
+
+# %%
+
+
+# %%
+config = {"configurable":{"thread_id":"6"}}
+graph_builder.stream({"messages":"i love football"},config,stream_mode="values")
+
+# %%
+config = {"configurable":{"thread_id":"4"}}
+for chunk in graph_builder.stream({'messages':"my name is ashwin and i love cricket"},config,stream_mode="updates"):
+    print(chunk)
+
+# %%
+config = {"configurable":{"thread_id":"7"}}
+for chunk in graph_builder.stream({"messages":"i love food"},config,stream_mode="values"):
+    print(chunk)
+
+# %%
+config = {"configurable":{"thread_id":"8"}}
+async for chunk in graph_builder.astream_events({"messages":"i love food"},config,version="v1"):
+    print(chunk)
+
+# %%
+import os
+from langchain.chat_models import init_chat_model
+llm = init_chat_model("groq:llama3-8b-8192")
+llm
+
+# %%
+from typing import Annotated
+from langchain_tavily import TavilySearch
+from langchain_core.tools import tool
+from typing_extensions import TypedDict
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import START, END, StateGraph
+from langgraph.graph.message import add_messages
+from langgraph.prebuilt import tool_node, tools_condition
+from langgraph.types import Command, interrupt
+
+class State(TypedDict):
+    messages: Annotated[list, add_messages]  # Only the type here!
+
+@tool
+def human_assistance(query: str) -> str:
+    """Request assistance from a human."""
+    human_response = interrupt({"query": query})
+    return human_response["data"]
+
+
+tool = TavilySearch(max_results =2)
+tools = [tool, human_assistance]
+llm_with_tools = llm.bind_tools(tools)
+
+def chatbot(state: State):
+    message = llm_with_tools.invoke(state["messages"])
+    return {"messages": [message]}
+
+graph_builder = StateGraph(State)
+graph_builder.add_node("chatbot", chatbot)
+graph_builder.add_node("tools", ToolNode(tools=tools))
+graph_builder.add_conditional_edges("chatbot", tools_condition)
+graph_builder.add_edge("tools", "chatbot")
+graph_builder.add_edge(START, "chatbot")
+
+memory = MemorySaver()
+graph = graph_builder.compile(checkpointer=memory)
+
+                          
+                          
+
+
+# %%
+from IPython.display import Image,display
+try:
+    display(Image(graph.get_graph().draw_mermaid_png()))
+except Exception:
+    pass
+
+
+# %%
+user_input="i need expert guidance for building ai agent.Could you request assistance for me"
+config = {"configurable":{"thread_id":"9"}}
+
+events = graph.stream({"messages" :user_input},config,stream_mode="updates")
+for event in events:
+    if "messages" in event:
+        event["messages"][-1].pretty_print()
+    
+
+
+
+Env:
+
+groq_api_key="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"
+tavily_api_key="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"
+
+Requirements:
+langgraph
+langchain
+langsmith
+python-dotenv
+langchain-groq
+langchain-tavily
